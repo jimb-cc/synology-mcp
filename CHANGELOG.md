@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `container_services` tool module: deploy and manage compose-based services through the
+  Docker socket, with every definition checked by an allow-list policy
+  (`synology_mcp/compose_policy.py`). Opt-in via `MCP_TOOL_MODULES`; needs no DSM credentials.
+- Streamable HTTP transport (`MCP_TRANSPORT=http`) with `Host` allow-listing and
+  Cloudflare Access token verification. It refuses to start without authentication.
+- `MCP_TOOL_MODULES` to choose which tool modules are registered.
+- `deploy/nas/`: Dockerfile, compose file and guide for running on the NAS behind a
+  Cloudflare Tunnel, plus a workflow that publishes the image to GHCR.
+
+### Fixed
+- Pinned `mcp` to `<2`. The 2.x SDK renamed `FastMCP`, so a fresh install failed on import.
+
 ## [0.4.0]
 
 ### Added
