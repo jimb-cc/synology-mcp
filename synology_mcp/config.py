@@ -61,6 +61,51 @@ DEVICE_NAME: str = os.getenv("SYNOLOGY_DEVICE_NAME", "SynologyMCP")
 ENABLE_POWER_CONTROL: bool = _flag("SYNOLOGY_ENABLE_POWER_CONTROL", False)
 
 
+# ── Tool selection ─────────────────────────────────────────────────────────────
+# Comma-separated tool modules to register (names of files in synology_mcp/tools).
+# Empty means every DSM module, which is the upstream behaviour. The Docker-based
+# ``services`` module is never loaded unless it is named here.
+TOOL_MODULES: tuple[str, ...] = tuple(
+    m.strip() for m in os.getenv("MCP_TOOL_MODULES", "").split(",") if m.strip()
+)
+
+# ── Transport ──────────────────────────────────────────────────────────────────
+# "stdio" (default, for local MCP clients) or "http" (streamable HTTP, for a
+# remote connector behind a tunnel).
+TRANSPORT: str = os.getenv("MCP_TRANSPORT", "stdio").strip().lower()
+HTTP_HOST: str = os.getenv("MCP_HOST", "127.0.0.1")
+HTTP_PORT: int = int(os.getenv("MCP_PORT", "8080"))
+# Public hostname(s) the server is reached at, comma-separated. Requests whose
+# Host header is not listed are refused (DNS-rebinding protection).
+ALLOWED_HOSTS: tuple[str, ...] = tuple(
+    h.strip() for h in os.getenv("MCP_ALLOWED_HOSTS", "").split(",") if h.strip()
+)
+
+# Cloudflare Access verification for the HTTP transport. With both values set,
+# every request must carry a valid Access JWT. Without them the HTTP transport
+# refuses to start unless MCP_ALLOW_UNAUTHENTICATED is explicitly true.
+CF_ACCESS_TEAM_DOMAIN: str = os.getenv("CF_ACCESS_TEAM_DOMAIN", "").strip()
+CF_ACCESS_AUD: str = os.getenv("CF_ACCESS_AUD", "").strip()
+CF_ACCESS_ALLOWED_EMAILS: frozenset[str] = frozenset(
+    e.strip().lower() for e in os.getenv("CF_ACCESS_ALLOWED_EMAILS", "").split(",") if e.strip()
+)
+ALLOW_UNAUTHENTICATED: bool = _flag("MCP_ALLOW_UNAUTHENTICATED", False)
+
+# ── Container services (tools/services.py) ─────────────────────────────────────
+# Each service lives in <SERVICES_ROOT>/<name>. Inside the MCP container this
+# directory must be mounted at the SAME path as on the host, because compose
+# hands bind-mount paths to the Docker daemon, which resolves them on the host.
+SERVICES_ROOT: str = os.getenv("MCP_SERVICES_ROOT", "/volume1/docker/services").rstrip("/")
+SERVICES_PORT_RANGE: str = os.getenv("MCP_SERVICES_PORT_RANGE", "8000-8999")
+# Host paths outside a service's own directory that services may bind-mount,
+# e.g. "/volume1/media:ro,/volume1/scratch:rw". Empty means none.
+SERVICES_EXTRA_MOUNTS: str = os.getenv("MCP_SERVICES_EXTRA_MOUNTS", "")
+# Compose project names the tools must never touch (the MCP stack itself).
+SERVICES_RESERVED: frozenset[str] = frozenset(
+    n.strip() for n in os.getenv("MCP_SERVICES_RESERVED", "nas-mcp").split(",") if n.strip()
+)
+
+
 def validate() -> None:
     """Raise a helpful error if the minimum required settings are missing."""
     missing = [

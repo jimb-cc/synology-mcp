@@ -1,0 +1,44 @@
+# The MCP stack itself. Create it once by hand in Container Manager (Project >
+# Create, path /volume1/docker/nas-mcp) with a .env file beside it; see README.md.
+#
+# No port is published. The only way in is the Cloudflare Tunnel, and the MCP
+# server additionally verifies the Cloudflare Access token on every request.
+name: nas-mcp
+
+services:
+  mcp:
+    image: ghcr.io/jimb-cc/synology-mcp:nas
+    restart: unless-stopped
+    environment:
+      MCP_ALLOWED_HOSTS: ${MCP_PUBLIC_HOSTNAME:?set MCP_PUBLIC_HOSTNAME in .env}
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:?set CF_ACCESS_TEAM_DOMAIN in .env}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:?set CF_ACCESS_AUD in .env}
+      CF_ACCESS_ALLOWED_EMAILS: ${CF_ACCESS_ALLOWED_EMAILS:-}
+      MCP_SERVICES_ROOT: /volume1/docker/services
+      MCP_SERVICES_PORT_RANGE: ${MCP_SERVICES_PORT_RANGE:-8000-8999}
+      MCP_SERVICES_EXTRA_MOUNTS: ${MCP_SERVICES_EXTRA_MOUNTS:-}
+    volumes:
+      # Root-equivalent on the NAS: the policy in compose_policy.py is what limits it.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Must be the same path inside and outside the container.
+      - /volume1/docker/services:/volume1/docker/services
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: 256m
+    networks: [tunnel]
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    depends_on: [mcp]
+    mem_limit: 128m
+    networks: [tunnel]
+
+networks:
+  tunnel: {}

@@ -36,6 +36,35 @@ in a `.env` file in the project root (auto-loaded), or supplied via the MCP clie
   destructive tools `reboot_nas`, `shutdown_nas` and `install_dsm_update`. They raise an
   error while disabled.
 
+### Tool selection
+
+- **`MCP_TOOL_MODULES`** — comma-separated tool modules to load (file names in
+  `synology_mcp/tools/`). Empty loads every DSM module. `container_services` is only
+  loaded when named here; `MCP_TOOL_MODULES=container_services` gives a container-only
+  server that needs no DSM credentials.
+
+### HTTP transport
+
+- **`MCP_TRANSPORT`** *(default `stdio`)* — `stdio` or `http` (streamable HTTP).
+- **`MCP_HOST`** / **`MCP_PORT`** *(default `127.0.0.1` / `8080`)* — bind address.
+- **`MCP_ALLOWED_HOSTS`** *(required for `http`)* — public hostname(s) the server is
+  reached at. Requests with any other `Host` header are refused.
+- **`CF_ACCESS_TEAM_DOMAIN`**, **`CF_ACCESS_AUD`** — verify the Cloudflare Access token
+  on every request. **`CF_ACCESS_ALLOWED_EMAILS`** optionally restricts identities.
+- **`MCP_ALLOW_UNAUTHENTICATED`** *(default `false`)* — the HTTP transport refuses to
+  start without the Access settings unless this is `true`.
+
+### Container services
+
+- **`MCP_SERVICES_ROOT`** *(default `/volume1/docker/services`)* — one directory per
+  service. Must be mounted at the same path inside the container as on the host.
+- **`MCP_SERVICES_PORT_RANGE`** *(default `8000-8999`)* — host ports services may publish.
+- **`MCP_SERVICES_EXTRA_MOUNTS`** — extra host folders services may bind-mount, e.g.
+  `/volume1/media:ro,/volume1/scratch:rw`.
+- **`MCP_SERVICES_RESERVED`** *(default `nas-mcp`)* — project names the tools refuse to touch.
+
+See [`deploy/nas/README.md`](../deploy/nas/README.md) for the full NAS setup.
+
 ## Required privileges
 
 Some tools need an account in the **administrators** group: storage/disk/pool info,
