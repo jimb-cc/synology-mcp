@@ -42,14 +42,16 @@ NAS, so the policy code and the Access policy in front are the real controls.
 
 ## One-time setup
 
-1. **Cloudflare tunnel.** Zero Trust > Networks > Tunnels > create a tunnel
-   (type *Cloudflared*). Add a public hostname, e.g. `nas.example.com`, with
-   service `http://mcp:8080`. Copy the tunnel token.
-2. **Cloudflare Access.** Zero Trust > Access > Applications > add a
-   *Self-hosted* application for the same hostname with a policy that allows
-   only your identity, with Access's OAuth support for MCP clients turned on.
-   Note the application's
-   **AUD tag** and your **team domain**.
+1. **Cloudflare tunnel.** Networking > Tunnels > Create Tunnel. Under the tunnel's
+   Routes tab add a *Published application*: hostname e.g. `nas.example.com`, service URL
+   `http://mcp:8080`. The tunnel token is on the tunnel's Overview page (choose *Docker*).
+2. **Cloudflare Access.** Zero Trust > Access controls > Applications > create a
+   *Self-hosted* application for the same hostname with a policy that allows only your
+   identity. Under *Additional settings* turn on **Managed OAuth** and add your MCP
+   client's callback to *Allowed redirect URIs* (for Claude:
+   `https://claude.ai/api/mcp/auth_callback`). Note the application's **AUD tag** (same
+   page). Your **team domain** is the `issuer` shown at
+   `https://nas.example.com/.well-known/oauth-authorization-server`.
 3. **NAS folders.** In File Station create `docker/nas-mcp` and
    `docker/services`.
 4. **Secrets.** Copy `.env.example` to `/volume1/docker/nas-mcp/.env` and fill
