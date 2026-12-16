@@ -16,6 +16,11 @@ Design choices:
 * **No variable interpolation in sensitive fields.** ``${VAR}`` is resolved by
   compose *after* this check, so it is only allowed where the worst outcome is a
   different string inside the container (``environment``, ``command`` ...).
+* **Host networking is a per-service exception the NAS owner grants by name.**
+  ``network_mode: host`` is refused unless ``Policy.host_network`` is set, which
+  the tools only do for services listed in ``MCP_SERVICES_HOST_NETWORK``. A
+  host-networked container shares the NAS's network stack, so the port range
+  cannot be enforced on it; the check says so in a warning every time.
 
 This module is pure: it does no I/O and knows nothing about Docker. Checks that
 need the filesystem (symlinks under a bind source) live in ``tools/services.py``.
@@ -58,6 +63,8 @@ _TOP_VOLUME_KEYS = {"labels"}
 _TOP_NETWORK_KEYS = {"driver", "internal", "labels", "enable_ipv6"}
 _LOG_DRIVERS = {"json-file", "local", "none"}
 _NO_NEW_PRIVS = {"no-new-privileges", "no-new-privileges:true"}
+# Keys that make no sense, or are refused by Docker, next to ``network_mode: host``.
+_HOST_NETWORK_CONFLICTS = ("ports", "networks")
 
 
 @dataclass(frozen=True)
@@ -73,6 +80,9 @@ class Policy:
     service_dir: str
     port_range: tuple[int, int] = (8000, 8999)
     extra_mounts: tuple[ExtraMount, ...] = ()
+    # True only when the NAS owner has listed this service by name; see
+    # ``parse_host_network``. Off means ``network_mode`` is refused outright.
+    host_network: bool = False
 
 
 @dataclass
@@ -82,6 +92,8 @@ class Result:
     # Absolute host paths of every bind source, for the caller's symlink check.
     bind_sources: list[str] = field(default_factory=list)
     published_ports: list[int] = field(default_factory=list)
+    # Compose services that asked for (and were allowed) host networking.
+    host_network_services: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -93,6 +105,7 @@ class Result:
             "errors": self.errors,
             "warnings": self.warnings,
             "published_ports": sorted(set(self.published_ports)),
+            "host_network_services": sorted(self.host_network_services),
         }
 
 
@@ -116,6 +129,24 @@ def parse_port_range(spec: str) -> tuple[int, int]:
     if not (0 < low <= high < 65536):
         raise ValueError(f"bad port range {spec!r}")
     return low, high
+
+
+def parse_host_network(spec: str) -> frozenset[str]:
+    """Parse ``tapo,other`` into the service names that may use host networking.
+
+    Names must be exact service names; there are no wildcards, so a typo or a
+    ``*`` fails loudly instead of quietly widening the exception.
+    """
+    names = set()
+    for item in (s.strip() for s in spec.split(",")):
+        if not item:
+            continue
+        if not SERVICE_NAME_RE.match(item):
+            raise ValueError(
+                f"bad host-network service name {item!r}; expected exact service names"
+            )
+        names.add(item)
+    return frozenset(names)
 
 
 def _within(path: str, root: str) -> bool:
@@ -221,8 +252,9 @@ class _Checker:
 
     # ── one service ──────────────────────────────────────────────────────────
     def _service(self, where: str, svc: dict, volumes: set[str], networks: set[str]) -> None:
+        host_network_ok = self.policy.host_network
         for key, value in svc.items():
-            if key not in _SERVICE_KEYS:
+            if key not in _SERVICE_KEYS and not (key == "network_mode" and host_network_ok):
                 self.err(f"{where}.{key} is not allowed")
                 continue
             if key not in _INTERPOLATION_OK:
@@ -252,6 +284,8 @@ class _Checker:
                 self.err(f"{where}.security_opt: only 'no-new-privileges:true' is allowed")
         self._deploy(where, svc.get("deploy"))
         self._networks(where, svc.get("networks"), networks)
+        if "network_mode" in svc and host_network_ok:
+            self._host_network(where, svc)
         logging = svc.get("logging")
         if logging is not None:
             driver = logging.get("driver", "json-file") if isinstance(logging, dict) else None
@@ -388,6 +422,21 @@ class _Checker:
             block = resources.get(section) or {}
             if not isinstance(block, dict) or set(block) - {"cpus", "memory", "pids"}:
                 self.err(f"{where}.deploy.resources.{section}: only cpus, memory, pids are allowed")
+
+    def _host_network(self, where: str, svc: dict) -> None:
+        """``network_mode`` on a service the owner has approved for host networking."""
+        if svc["network_mode"] != "host":
+            self.err(f"{where}.network_mode: only 'host' is allowed")
+            return
+        for key in _HOST_NETWORK_CONFLICTS:
+            if key in svc:
+                self.err(f"{where}.{key} cannot be combined with network_mode: host")
+        self.res.host_network_services.append(where.removeprefix("services."))
+        self.res.warnings.append(
+            f"{where} uses host networking: it shares the NAS's network stack, "
+            "can bind any host port and can reach services listening on localhost; "
+            "the port range is not enforced for it"
+        )
 
     def _networks(self, where: str, nets, declared: set[str]) -> None:
         if nets is None:

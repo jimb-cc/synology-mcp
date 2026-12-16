@@ -28,10 +28,32 @@ directory or raises its privileges:
 |---|---|
 | Bind mounts | Only paths under the service's own directory (`./data`), plus any folders listed in `MCP_SERVICES_EXTRA_MOUNTS`. Symlinks that lead elsewhere are refused. |
 | Ports | Host ports only inside `MCP_SERVICES_PORT_RANGE` (default 8000-8999). |
-| Privileges | No `privileged`, `cap_add`, `devices`, host network/pid/ipc, `security_opt` overrides, or the Docker socket. |
+| Privileges | No `privileged`, `cap_add`, `devices`, host network/pid/ipc, `security_opt` overrides, or the Docker socket. Host networking alone can be granted to named services; see below. |
 | Networks and volumes | Only ones the project declares itself; no `external`, no custom drivers. |
 | Variables | `${VAR}` only inside `environment`, `command`, `entrypoint`, `healthcheck` and `labels`. |
 | Anything else | Service keys not on the allow-list are refused. |
+
+### Host networking for a named service
+
+Some services only work with host networking, typically because they find
+devices by LAN broadcast, which cannot leave Docker's bridge network. To allow
+it, list the service's exact name in the stack's `.env`:
+
+```
+MCP_SERVICES_HOST_NETWORK=tapo
+```
+
+then rebuild the project (see Updating). That service, and no other, may now
+set `network_mode: host` (without `ports` or `networks`). Every validate and
+deploy of it carries a warning, and `list_managed_services` shows the current
+list under `host_network_allowed_for`.
+
+Be sparing with this. A host-networked container shares the NAS's network
+stack: it can bind any port, so `MCP_SERVICES_PORT_RANGE` is not enforced for
+it, and it can reach anything listening on the NAS's localhost. Pin such a
+service's image to a version or digest rather than `latest`. The grant is by
+exact name, there are no wildcards, and it unlocks nothing else: `privileged`,
+`cap_add`, host pid/ipc and the bind-mount rules are unchanged.
 
 Secrets go in `/volume1/docker/services/<name>/.env`, which **you** create. The
 tools can list the variable names in it but can neither read nor write the file.

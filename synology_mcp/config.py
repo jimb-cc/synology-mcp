@@ -100,6 +100,10 @@ SERVICES_PORT_RANGE: str = os.getenv("MCP_SERVICES_PORT_RANGE", "8000-8999")
 # Host paths outside a service's own directory that services may bind-mount,
 # e.g. "/volume1/media:ro,/volume1/scratch:rw". Empty means none.
 SERVICES_EXTRA_MOUNTS: str = os.getenv("MCP_SERVICES_EXTRA_MOUNTS", "")
+# Exact names of services that may use ``network_mode: host``, e.g. "tapo".
+# Empty (the default) means none. A host-networked container shares the NAS's
+# network stack, so list a service here only if it truly needs LAN broadcast.
+SERVICES_HOST_NETWORK: str = os.getenv("MCP_SERVICES_HOST_NETWORK", "")
 # Compose project names the tools must never touch (the MCP stack itself).
 SERVICES_RESERVED: frozenset[str] = frozenset(
     n.strip() for n in os.getenv("MCP_SERVICES_RESERVED", "nas-mcp").split(",") if n.strip()

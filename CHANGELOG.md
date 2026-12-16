@@ -13,6 +13,9 @@ All notable changes to this project are documented here. The format is based on
 - Streamable HTTP transport (`MCP_TRANSPORT=http`) with `Host` allow-listing and
   Cloudflare Access token verification. It refuses to start without authentication.
 - `MCP_TOOL_MODULES` to choose which tool modules are registered.
+- `MCP_SERVICES_HOST_NETWORK`: the NAS owner can allow named services to use
+  `network_mode: host` (needed for LAN broadcast discovery). Off by default, exact names
+  only, and it unlocks no other privilege.
 - `deploy/nas/`: Dockerfile, compose file and guide for running on the NAS behind a
   Cloudflare Tunnel, plus a workflow that publishes the image to GHCR.
 

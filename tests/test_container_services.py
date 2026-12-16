@@ -30,6 +30,7 @@ def docker(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SERVICES_ROOT", str(root))
     monkeypatch.setattr(config, "SERVICES_PORT_RANGE", "8000-8999")
     monkeypatch.setattr(config, "SERVICES_EXTRA_MOUNTS", "")
+    monkeypatch.setattr(config, "SERVICES_HOST_NETWORK", "")
     monkeypatch.setattr(config, "SERVICES_RESERVED", frozenset({"nas-mcp"}))
     cs._jobs.clear()
     state = {"calls": [], "spawned": [], "projects": [], "up_code": 0, "up_delay": 0.0}
@@ -220,3 +221,46 @@ async def test_commands_never_use_a_shell(docker):
     for cmd in docker["calls"] + docker["spawned"]:
         assert isinstance(cmd, list) and cmd[0] == "docker"
         assert all(isinstance(part, str) for part in cmd)
+
+
+# ── host networking is granted per service name by the NAS owner ──────────────
+HOST_NET = {"services": {"web": {"image": "nginx:alpine", "mem_limit": "64m",
+                                 "network_mode": "host"}}}
+
+
+async def test_host_networking_is_refused_unless_the_service_is_listed(docker, monkeypatch):
+    out = await call(cs.deploy_service, name="demo", compose=HOST_NET)
+    assert out["deployed"] is False
+    assert out["errors"] == ["services.web.network_mode is not allowed"]
+    assert docker["spawned"] == []
+
+    monkeypatch.setattr(config, "SERVICES_HOST_NETWORK", "other")
+    out = await call(cs.validate_service, name="demo", compose=HOST_NET)
+    assert out["ok"] is False
+
+
+async def test_host_networking_deploys_for_a_listed_service_only(docker, monkeypatch):
+    monkeypatch.setattr(config, "SERVICES_HOST_NETWORK", "demo")
+    out = await call(cs.deploy_service, name="demo", compose=HOST_NET, wait_seconds=5)
+    assert out["deployed"] is True
+    assert out["host_network_services"] == ["web"]
+    assert any("host networking" in w for w in out["warnings"])
+
+    # The grant is by exact name: a neighbour, or a name that merely starts the same, gets nothing.
+    for name in ("demo2", "demo-evil", "other"):
+        out = await call(cs.validate_service, name=name, compose=HOST_NET)
+        assert out["ok"] is False, name
+
+
+async def test_list_shows_which_services_may_use_host_networking(docker, monkeypatch):
+    out = await call(cs.list_managed_services)
+    assert out["host_network_allowed_for"] == []
+    monkeypatch.setattr(config, "SERVICES_HOST_NETWORK", "tapo, demo")
+    out = await call(cs.list_managed_services)
+    assert out["host_network_allowed_for"] == ["demo", "tapo"]
+
+
+async def test_a_wildcard_in_the_host_network_list_fails_loudly(docker, monkeypatch):
+    monkeypatch.setattr(config, "SERVICES_HOST_NETWORK", "*")
+    out = await call(cs.validate_service, name="demo", compose=HOST_NET)
+    assert out["ok"] is False and "host-network" in out["error"]

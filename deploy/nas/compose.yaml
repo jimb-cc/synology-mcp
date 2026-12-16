@@ -17,6 +17,7 @@ services:
       MCP_SERVICES_ROOT: /volume1/docker/services
       MCP_SERVICES_PORT_RANGE: ${MCP_SERVICES_PORT_RANGE:-8000-8999}
       MCP_SERVICES_EXTRA_MOUNTS: ${MCP_SERVICES_EXTRA_MOUNTS:-}
+      MCP_SERVICES_HOST_NETWORK: ${MCP_SERVICES_HOST_NETWORK:-}
     volumes:
       # Root-equivalent on the NAS: the policy in compose_policy.py is what limits it.
       - /var/run/docker.sock:/var/run/docker.sock

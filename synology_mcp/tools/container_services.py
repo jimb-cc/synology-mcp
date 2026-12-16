@@ -102,7 +102,12 @@ def _policy(service_dir: Path) -> policy_mod.Policy:
         service_dir=str(service_dir),
         port_range=policy_mod.parse_port_range(config.SERVICES_PORT_RANGE),
         extra_mounts=policy_mod.parse_extra_mounts(config.SERVICES_EXTRA_MOUNTS),
+        host_network=service_dir.name in _host_network_names(),
     )
+
+
+def _host_network_names() -> frozenset[str]:
+    return policy_mod.parse_host_network(config.SERVICES_HOST_NETWORK)
 
 
 def _allowed_roots(pol: policy_mod.Policy) -> list[str]:
@@ -301,10 +306,11 @@ async def list_managed_services() -> str:
         return fmt({
             "services_root": str(root),
             "port_range": config.SERVICES_PORT_RANGE,
+            "host_network_allowed_for": sorted(_host_network_names()),
             "services": services,
             "other_compose_projects": sorted(p for p in projects if p and p not in managed),
         })
-    except ServiceError as exc:
+    except (ServiceError, ValueError) as exc:
         return _fail(exc)
 
 
@@ -334,6 +340,9 @@ async def deploy_service(name: str, compose: dict, files: dict[str, str] | None 
     The definition must pass the policy: bind mounts only under the service's own
     directory (use relative paths such as ./data), host ports inside the allowed
     range, no privileged mode, host networking, added capabilities or devices.
+    The one exception: a service the NAS owner has listed in
+    MCP_SERVICES_HOST_NETWORK (see list_managed_services) may set
+    ``network_mode: host``, without ``ports`` or ``networks``.
     Secrets go in the service's .env file, which the NAS owner creates; reference
     them as ${NAME} under ``environment``.
 
@@ -379,7 +388,8 @@ async def deploy_service(name: str, compose: dict, files: dict[str, str] | None 
 
         report = {"deployed": job.state == "succeeded", **_job_report(name, service_dir),
                   "warnings": result.warnings,
-                  "published_ports": sorted(set(result.published_ports))}
+                  "published_ports": sorted(set(result.published_ports)),
+                  "host_network_services": sorted(result.host_network_services)}
         if job.finished is not None:
             report["containers"] = await _ps(name, service_dir)
         return fmt(report)

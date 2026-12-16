@@ -7,6 +7,7 @@ from synology_mcp.compose_policy import (
     Policy,
     check_compose,
     parse_extra_mounts,
+    parse_host_network,
     parse_port_range,
     relative_path_error,
 )
@@ -256,3 +257,64 @@ def test_parsers():
         ExtraMount("/a/b", True), ExtraMount("/c", False), ExtraMount("/d", True))
     with pytest.raises(ValueError):
         parse_extra_mounts("relative:ro")
+
+
+# ── host networking: off unless the owner names the service ───────────────────
+HOST_OK = Policy(service_dir=ROOT, host_network=True)
+
+
+def test_host_networking_is_refused_by_default():
+    assert errors(svc(network_mode="host")) == ["services.web.network_mode is not allowed"]
+
+
+def test_host_networking_passes_for_an_approved_service_with_a_warning():
+    result = check_compose(svc(network_mode="host"), HOST_OK)
+    assert result.errors == []
+    assert result.host_network_services == ["web"]
+    assert result.as_dict()["host_network_services"] == ["web"]
+    (warning,) = result.warnings
+    assert "host networking" in warning and "port range is not enforced" in warning
+
+
+@pytest.mark.parametrize("mode", [
+    "bridge", "none", "container:nas-mcp-mcp-1", "service:other", "HOST", " host", ["host"], True,
+    None, "${MODE}",
+])
+def test_only_the_literal_host_mode_is_accepted(mode):
+    assert errors(svc(network_mode=mode), HOST_OK)
+
+
+@pytest.mark.parametrize("key,value", [
+    ("ports", ["8080:80"]),
+    ("networks", ["default"]),
+])
+def test_host_networking_cannot_be_combined_with_ports_or_networks(key, value):
+    assert errors(svc(network_mode="host", **{key: value}), HOST_OK) == [
+        f"services.web.{key} cannot be combined with network_mode: host"
+    ]
+
+
+@pytest.mark.parametrize("key,value", [
+    ("privileged", True),
+    ("pid", "host"),
+    ("ipc", "host"),
+    ("cap_add", ["NET_ADMIN"]),
+    ("devices", ["/dev/sda:/dev/sda"]),
+])
+def test_approval_for_host_networking_unlocks_nothing_else(key, value):
+    assert errors(svc(network_mode="host", **{key: value}), HOST_OK) == [
+        f"services.web.{key} is not allowed"
+    ]
+
+
+def test_bind_mount_rules_still_apply_with_host_networking():
+    compose = svc(network_mode="host", volumes=["/var/run/docker.sock:/var/run/docker.sock"])
+    assert errors(compose, HOST_OK)
+
+
+def test_parse_host_network():
+    assert parse_host_network("") == frozenset()
+    assert parse_host_network(" tapo , other-svc ,") == frozenset({"tapo", "other-svc"})
+    for bad in ("*", "tapo,*", "Tapo", "../x", "a b", "a_b"):
+        with pytest.raises(ValueError):
+            parse_host_network(bad)
